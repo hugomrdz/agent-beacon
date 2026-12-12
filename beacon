@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH='' cd "$(dirname "$0")" && pwd)
+python="$root/.venv/bin/python"
+case "${1:-watch}" in
+  init|setup|probe|pair)
+    if [ ! -x "$python" ]; then
+      python3 -m venv "$root/.venv"
+    fi
+    "$python" -m pip install --disable-pip-version-check -q -r "$root/requirements.txt"
+    ;;
+esac
+if [ ! -x "$python" ]; then python=python3; fi
+exec "$python" -u "$root/beacon.py" "$@"

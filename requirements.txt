@@ -1,0 +1,4 @@
+esptool>=5.0,<6
+mpremote>=1.25,<2
+pyserial==3.5
+websockets>=15,<18

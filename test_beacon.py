@@ -369,6 +369,11 @@ class BoardTests(unittest.TestCase):
         for line in ("", "!C6 bogus 1", "!C6 input 55", "!C6 work 0 x", "!C6 work -1"):
             self.assertIsNone(firmware.decode(line))
 
+    def test_idle_is_steady_green_and_off_is_dark(self):
+        for ms in (0, 1400, 4000, 6000, 251980):
+            self.assertEqual(firmware.frame("idle", 0, ms), ((0, 2, 0), False))
+            self.assertEqual(firmware.frame("off", 0, ms), (firmware.BLACK, False))
+
     def test_patterns(self):
         for name in firmware.STATES:
             frames = [firmware.frame(name, 3, t) for t in range(0, 4000, 20)]

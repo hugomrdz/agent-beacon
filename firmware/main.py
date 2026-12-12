@@ -29,7 +29,7 @@ def frame(state, count, ms):
         t = ms % 2000
         rgb = (42, 0, 0) if t < 900 and t % 300 < 155 else (2, 0, 0)
     elif state == "idle":
-        rgb = (0, 0, 2)
+        rgb = (0, 2, 0)
     else:
         return BLACK, False
     return rgb, blue

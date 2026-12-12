@@ -26,7 +26,7 @@ LABEL = "local.agent-beacon"
 LOG = board.LOCAL / "beacon.log"
 COLORS = {
     "work": "breathing cyan", "approval": "double amber", "input": "pulsing violet",
-    "done": "fading green", "error": "triple red", "idle": "dim blue", "off": "dark",
+    "done": "fading green", "error": "triple red", "idle": "dim green", "off": "dark",
 }
 
 

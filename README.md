@@ -38,10 +38,10 @@ The first matching row wins. The menu always lists separate outstanding requests
 | Triple red flash | Agent reports a system error or a wrapped command failed |
 | Breathing cyan | Work in progress |
 | Green fade | Activity ended or a wrapped command succeeded. Check the agent for the outcome. |
-| Dim blue | Idle |
+| Steady dim green | All threads and commands are idle |
 | Dark | Muted, stopped, offline or no USB heartbeat for six seconds |
 
-The menu dot uses the same state colors with a gray offline indicator. The count includes active conversations and wrapped commands. Loaded idle sessions have their own list. Codex subagents are grouped under a loaded parent, and a waiting child raises the parent's alert. The small blue LED ticks once per active conversation or command every four seconds, up to five.
+The menu dot stays blue when idle and gray when offline. For other states it matches the desk light. The count includes active conversations and wrapped commands. Loaded idle sessions have their own list. Codex subagents are grouped under a loaded parent, and a waiting child raises the parent's alert. The small blue LED ticks once per active conversation or command every four seconds, up to five.
 
 - Select a session for its project folder, active subagents if available, **Copy session ID** and **Show in Finder**.
 - Expand **Sources** to check which agents are connected. **Mute desk LED** silences the programmable lights until you unmute or restart the watcher.

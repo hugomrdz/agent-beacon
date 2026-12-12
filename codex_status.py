@@ -53,16 +53,46 @@ class Runtime:
                 return result
 
 
+def _followed_by_chat(db, thread, turn, ordinal):
+    """A direct typed follow-up and a normal assistant response supersede a card.
+
+    Codex doesn't persist a dismissal when someone moves on in chat. Look at
+    the next two visible messages only. Never let a tool, a bare progress
+    update, or a structured reply meant for a different card clear this one.
+    """
+    rows = db.execute("""
+        SELECT CASE
+            WHEN item_type='userMessage'
+             AND length(json_extract(item_json,'$.clientId'))>0
+             AND json_array_length(item_json,'$.content')=1
+             AND json_extract(item_json,'$.content[0].type')='text'
+             AND instr(item_json, 'send_user_message_question_reply')=0
+             AND substr(ltrim(json_extract(item_json,'$.content[0].text'),
+                              char(9,10,13,32)),1,1) NOT IN ('', '<')
+            THEN 'typed'
+            WHEN item_type='agentMessage'
+             AND json_extract(item_json,'$.delivery') IS NOT 'async'
+             AND json_extract(item_json,'$.phase') IN ('commentary','final_answer')
+            THEN 'response'
+        END
+        FROM thread_items
+        WHERE thread_id=? AND turn_id=? AND rollout_ordinal>?
+          AND item_type IN ('userMessage','agentMessage')
+        ORDER BY rollout_ordinal LIMIT 2
+    """, (thread, turn, ordinal))
+    return rows.fetchall() == [("typed",), ("response",)]
+
+
 def pending_questions(db, thread, turn):
     """Match each async question to its own reply, even as the turn keeps working."""
     prompts = db.execute("""
-        SELECT item_id, json_array_length(item_json, '$.questions')
+        SELECT item_id, json_array_length(item_json, '$.questions'), rollout_ordinal
         FROM thread_items
         WHERE thread_id=? AND turn_id=? AND item_type='agentMessage'
           AND json_extract(item_json, '$.delivery')='async'
           AND json_type(item_json, '$.questions')='array'
     """, (thread, turn))
-    pending = {(call, index) for call, count in prompts for index in range(count)}
+    pending = {call: (ordinal, set(range(count))) for call, count, ordinal in prompts if count}
     if not pending:
         return False
 
@@ -70,22 +100,33 @@ def pending_questions(db, thread, turn):
     # text in SQLite, and ignore unrelated user messages and malformed replies.
     replies = db.execute("""
         WITH parts AS (
-            SELECT trim(json_extract(part.value, '$.text'), char(9,10,13,32)) AS text
+            SELECT trim(json_extract(part.value, '$.text'), char(9,10,13,32)) AS raw
             FROM thread_items, json_each(item_json, '$.content') AS part
             WHERE thread_id=:thread AND turn_id=:turn AND item_type='userMessage'
               AND part.type='object' AND json_extract(part.value, '$.type')='text'
+        ), messages AS (
+            SELECT CASE WHEN substr(raw,1,length(:ide))=:ide AND instr(raw,:request)>0
+                THEN ltrim(substr(raw,instr(raw,:request)+length(:request)),char(9,10,13,32))
+                ELSE raw END AS text FROM parts
         ), envelopes AS (
             SELECT substr(text, length(:start)+1, length(text)-length(:start)-length(:end)) AS body
-            FROM parts WHERE substr(text, 1, length(:start))=:start
-                           AND substr(text, -length(:end))=:end
+            FROM messages WHERE substr(text, 1, length(:start))=:start
+                              AND substr(text, -length(:end))=:end
         )
         SELECT json_extract(answer.value, '$.questionItemId')
-        FROM envelopes, json_each(CASE WHEN json_valid(body) THEN body ELSE '[]' END) AS answer
+        FROM envelopes, json_each(CASE
+            WHEN NOT json_valid(body) THEN '[]'
+            WHEN json_type(body)='object' THEN '['||body||']'
+            ELSE body END) AS answer
         WHERE answer.type='object'
-    """, {"thread": thread, "turn": turn, "start": "<send_user_message_question_reply>",
+    """, {"thread": thread, "turn": turn, "ide": "# Context from my IDE setup:\n",
+          "request": "\n## My request for Codex:\n", "start": "<send_user_message_question_reply>",
           "end": "</send_user_message_question_reply>"})
     for (encoded,) in replies:
         if not isinstance(encoded, str):
+            continue
+        if encoded in pending:  # Older clients sent one message ID for the whole card.
+            del pending[encoded]
             continue
         try:
             key = json.loads(encoded)
@@ -93,8 +134,10 @@ def pending_questions(db, thread, turn):
             continue
         if (isinstance(key, list) and len(key) == 3 and key[0] == "request_user_input_async"
                 and isinstance(key[1], str) and type(key[2]) is int):
-            pending.discard((key[1], key[2]))
-    return bool(pending)
+            if key[1] in pending:
+                pending[key[1]][1].discard(key[2])
+    return any(indices and not _followed_by_chat(db, thread, turn, ordinal)
+               for ordinal, indices in pending.values())
 
 
 def local_activity(home, live=None):

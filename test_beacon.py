@@ -198,6 +198,41 @@ class AsyncQuestionTests(unittest.TestCase):
         self.reply("call_a", 0)
         self.assertEqual(self.codex.sample(), ({"a": active()}, "live"))
 
+    def test_direct_chat_exchange_supersedes_card_but_keeps_new_alerts(self):
+        self.ask("Proceed?", "Save?")
+        self.item("commandExecution")
+        self.item("userMessage", clientId="client", content=[{"type": "text", "text": "Use my plan."}])
+        waiting = ({"a": active("waitingOnUserInput")}, "live")
+        self.assertEqual(self.codex.sample(), waiting)
+        self.item("reasoning")
+        self.item("agentMessage", phase="commentary", text="Working on it.")
+        self.assertEqual(self.codex.sample(), ({"a": active()}, "live"))
+        self.live["a"] = active("waitingOnUserInput")
+        self.assertEqual(self.codex.sample(), waiting)
+        self.live["a"] = active()
+        self.ask("Next step?", call="call_b")
+        self.assertEqual(self.codex.sample(), waiting)
+        self.reply("call_b", 0)
+        self.assertEqual(self.codex.sample(), ({"a": active()}, "live"))
+
+    def test_progress_and_later_steering_do_not_silence_a_question(self):
+        self.ask("Proceed?")
+        self.item("agentMessage", phase="commentary", text="The tests are running.")
+        self.item("userMessage", clientId="client", content=[{"type": "text", "text": "Check logs."}])
+        self.item("agentMessage", phase="commentary", text="Checking.")
+        self.assertEqual(self.codex.sample(), ({"a": active("waitingOnUserInput")}, "live"))
+
+    def test_ide_single_reply_is_partial_and_legacy_reply_clears_card(self):
+        self.ask("Proceed?", "Save?")
+        for key, expected in [(json.dumps(["request_user_input_async", "call_a", 0]),
+                               active("waitingOnUserInput")), ("call_a", active())]:
+            data = json.dumps({"questionItemId": key, "question": "Proceed?", "answer": "Yes"})
+            text = ("# Context from my IDE setup:\nNotes\n## My request for Codex:\n"
+                    f"<send_user_message_question_reply>{data}</send_user_message_question_reply>")
+            self.item("userMessage", clientId="client", content=[{"type": "text", "text": text}])
+            self.item("agentMessage", phase="commentary", text="Working.")
+            self.assertEqual(self.codex.sample(), ({"a": expected}, "live"))
+
     def test_ignore_idle_threads_and_questions_from_previous_turns(self):
         self.ask("Proceed?")
         self.live["a"] = {"type": "idle"}
